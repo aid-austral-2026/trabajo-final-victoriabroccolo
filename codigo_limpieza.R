@@ -11,7 +11,8 @@
 # oficial (https://datos.gob.ar/dataset/?_tags_limit=0).
 
 # En el presente trabajo, se utilizaron los datos publicados sobre mediciones efectuadas en diferentes puntos del país
-# en el último año, con el objetivo de analizar las diferencias de temperaturas en distintas partes de Argentina.
+# en el último año, con el objetivo de analizar las diferencias de temperaturas en distintas partes de Argentina, para las
+# distintas estaciones del año (verano, otoño, primavera e invierno).
 
 ################################
 # 2. MATERIALES Y MÉTODOS
@@ -177,6 +178,7 @@ knitr::kable(resumen, digits = 2)
 # como puede evidenciarse a continuación:
 
 # Crear etiquetas más cortas para el gráfico
+
 datos_box <- datos_met_long %>%
   mutate(
     Variable = recode(
@@ -451,26 +453,319 @@ datos_geo %>%
 datos_temp <- datos_geo %>%
   filter(`Valor Medio de` == "Temperatura (grados C)")
 
+# Mapa de calor de las temperaturas medias a lo largo del año
+
+temp_mensual <- datos_temp %>%
+  group_by(Mes) %>%
+  summarise(temperatura_media = mean(Valor, na.rm = TRUE))
+
+temp_mensual$Mes <- factor( # Se ordenan los meses de enero a diciembre.
+  temp_mensual$Mes,
+  levels = c(
+    "Ene", "Feb", "Mar", "Abr",
+    "May", "Jun", "Jul", "Ago",
+    "Sep", "Oct", "Nov", "Dic"))
+
+ggplot(temp_mensual, 
+       aes(x = Mes, 
+           y = "Temperatura media", 
+           fill = temperatura_media)) +
+  geom_tile(color = "white") +
+  scale_fill_gradientn(
+    colours = c(
+      "lightyellow",  
+      "orange",  
+      "red"),
+    name = "°C") +
+   labs(title = "Temperatura media mensual en Argentina",
+        subtitle = "Promedio de las 74 estaciones meteorológicas",
+        x = "Mes", 
+        y = NULL) +
+  theme_minimal() + 
+  theme(
+  legend.position = "none",
+  plot.title = element_text(size = 16,
+                            face = "bold",
+                            hjust = 0.5),
+  plot.subtitle = element_text(size = 12,
+                               hjust = 0.5),
+  axis.text.x = element_text(size = 10,
+                             lineheight = 0.9))
+
+# A raíz de este mapa de calor, puede concluirse que las temperaturas más altas se presentan en los meses de diciembre, enero y 
+# febrero, lo cual tiene sentido debido a que es verano. A partir de marzo, con el comienzo del otoño, las temperaturas medias
+# comienzan a disminuir y se registran las temperaturas más bajas en invierno, específicamente en los meses de junio y julio. A
+# partir del mes de agosto, hasta noviembre, las temperaturas medias comienzan a aumentar nuevamente de forma creciente. Esta
+# conclusión puede confirmarse a través del siguiente análisis por estación del año, identificando un mes clave de cada una:
+
+# Temperatura media de las 74 estaciones metereológicas argentinas analizadas en enero:
+
 datos_temp_ene <- datos_geo %>%
   filter(`Valor Medio de` == "Temperatura (grados C)",
          Mes == "Ene")
+
+textos_temp_ene <- paste0(
+  "<b>Estación:</b> ", datos_temp_ene$Estacion,
+  "<br><b>Provincia:</b> ", datos_temp_ene$PROVINCIA,
+  "<br><b>Mes:</b> ", datos_temp_ene$Mes,
+  "<br><b>Temperatura media:</b> ", datos_temp_ene$Valor, " °C")
+
+paleta_temp_ene <- colorNumeric(
+  palette = c("blue", "yellow", "red"),
+  domain = datos_temp_ene$Valor)
+
+library(htmltools)
+
+datos_temp_ene %>%
+  leaflet() %>%
+  addProviderTiles("GeoportailFrance.plan") %>%
+  addCircleMarkers(
+    lng = ~lon,
+    lat = ~lat,
+    color = ~paleta_temp_ene(Valor),
+    radius = 7,
+    stroke = TRUE,
+    weight = 1,
+    fillOpacity = 0.8,
+    label = ~lapply(textos_temp_ene, HTML)) %>%
+  addLegend(
+    pal = paleta_temp_ene,
+    values = ~Valor,
+    title = "Temperatura media (°C)",
+    position = "bottomright")
+
+# Puede consluirse que la temperatura media en verano, específicamente en enero, va desde los 10 grados C hasta pasados los 
+# 25 grados C, sin contar las bases presentes en la Antartida, las cuales siempre tienen temperaturas muy bajas, sin importar
+# la estación del año. Base Belgrano II registró la temperatura más baja en enero de las esaciones ubicadas en la Antartida, 
+# con -2.4 grados C. La mayoría de las demás estaciones dentro del país registraron temperaturas medias de pasados los 15 grados C,
+# y se observan que muchas estaciones con temperaturas altas, superando los 25 grados C, como se mencionó anteriormente, y 
+# acercándose más a los 30 grados C, como las bases Las Lomitas (27.9 grados C) y Formosa Aero (27.6 grados C).
+
+# Temperatura media de las 74 estaciones metereológicas argentinas analizadas en abril:
 
 datos_temp_abr <- datos_geo %>%
   filter(`Valor Medio de` == "Temperatura (grados C)",
          Mes == "Abr")
 
+textos_temp_abr <- paste0(
+  "<b>Estación:</b> ", datos_temp_abr$Estacion,
+  "<br><b>Provincia:</b> ", datos_temp_abr$PROVINCIA,
+  "<br><b>Mes:</b> ", datos_temp_abr$Mes,
+  "<br><b>Temperatura media:</b> ", datos_temp_abr$Valor, " °C")
+
+paleta_temp_abr <- colorNumeric(
+  palette = c("blue", "yellow", "red"),
+  domain = datos_temp_abr$Valor)
+
+datos_temp_abr %>%
+  leaflet() %>%
+  addProviderTiles("GeoportailFrance.plan") %>%
+  addCircleMarkers(
+    lng = ~lon,
+    lat = ~lat,
+    color = ~paleta_temp_abr(Valor),
+    radius = 7,
+    stroke = TRUE,
+    weight = 1,
+    fillOpacity = 0.8,
+    label = ~lapply(textos_temp_abr, HTML)) %>%
+  addLegend(
+    pal = paleta_temp_abr,
+    values = ~Valor,
+    title = "Temperatura media (°C)",
+    position = "bottomright")
+
+# En abril, en la estación de otoño, puede observarse que las temperaturas medias de las estaciones comienzan a descender. 
+# Contando las estaciones en la Antartida, la temperatura mínima es de -16.7 grados C, también registrada en la base Belgrano II.
+# Excluyendo a estas estaciones, la temperatura mínima de las estaciones del país fue de 5.5 grados C, registrada en la base
+# Rio Grande B.A. en Tierra del Fuego. Con respecto a las temperatura más altas, puede observarse una disminución, siendo la 
+# temperatura media más alta de 22.5 registrada en las bases Las Lomitas y Formosa Aero, ambas localizadas en la provincia de
+# Formosa.
+
+# Temperatura media de las 74 estaciones metereológicas argentinas analizadas en julio:
+
 datos_temp_jul <- datos_geo %>%
   filter(`Valor Medio de` == "Temperatura (grados C)",
          Mes == "Jul")
+
+textos_temp_jul <- paste0(
+  "<b>Estación:</b> ", datos_temp_jul$Estacion,
+  "<br><b>Provincia:</b> ", datos_temp_jul$PROVINCIA,
+  "<br><b>Mes:</b> ", datos_temp_jul$Mes,
+  "<br><b>Temperatura media:</b> ", datos_temp_jul$Valor, " °C")
+
+paleta_temp_jul <- colorNumeric(
+  palette = c("blue", "yellow", "red"),
+  domain = datos_temp_jul$Valor)
+
+datos_temp_jul %>%
+  leaflet() %>%
+  addProviderTiles("GeoportailFrance.plan") %>%
+  addCircleMarkers(
+    lng = ~lon,
+    lat = ~lat,
+    color = ~paleta_temp_jul(Valor),
+    radius = 7,
+    stroke = TRUE,
+    weight = 1,
+    fillOpacity = 0.8,
+    label = ~lapply(textos_temp_jul, HTML)) %>%
+  addLegend(
+    pal = paleta_temp_jul,
+    values = ~Valor,
+    title = "Temperatura media (°C)",
+    position = "bottomright")
+
+# En julio, ya en invierno, las temperatura dsminuyen considerablemente.Contando las estaciones en la Antartida, la temperatura 
+# mínima es de -20.4 grados C, registrada en la base Belgrano II. Excluyendo a estas estaciones, la temperatura mínima de las 
+# estaciones del país fue de -0.2 grados C, registrada en la base Rio Grande B.A. Con respecto a las temperatura más altas, 
+# puede observarse una mayor disminución comparada con los meses anteriores, considerando que la temperatura media más alta 
+# registrada apenas supera los 15 grados C. La base Las Lomitas registró la temperatura máxima, con 16.6 grados C.
+
+# Temperatura media de las 74 estaciones metereológicas argentinas analizadas en octubre:
 
 datos_temp_oct <- datos_geo %>%
   filter(`Valor Medio de` == "Temperatura (grados C)",
          Mes == "Oct")
 
-# 2. Bases metereológicas con temperaturas altas
+textos_temp_oct <- paste0(
+  "<b>Estación:</b> ", datos_temp_oct$Estacion,
+  "<br><b>Provincia:</b> ", datos_temp_oct$PROVINCIA,
+  "<br><b>Mes:</b> ", datos_temp_oct$Mes,
+  "<br><b>Temperatura media:</b> ", datos_temp_oct$Valor, " °C")
+
+paleta_temp_oct <- colorNumeric(
+  palette = c("blue", "yellow", "red"),
+  domain = datos_temp_oct$Valor)
+
+datos_temp_oct %>%
+  leaflet() %>%
+  addProviderTiles("GeoportailFrance.plan") %>%
+  addCircleMarkers(
+    lng = ~lon,
+    lat = ~lat,
+    color = ~paleta_temp_oct(Valor),
+    radius = 7,
+    stroke = TRUE,
+    weight = 1,
+    fillOpacity = 0.8,
+    label = ~lapply(textos_temp_oct, HTML)) %>%
+  addLegend(
+    pal = paleta_temp_oct,
+    values = ~Valor,
+    title = "Temperatura media (°C)",
+    position = "bottomright")
+
+# Por último, en el mes de octubre, en primavera, las temperaturas se comportan de una manera similar que en otoño, ya que ambas
+# son estaciones intermedias o de trancisión entre los extremos de verano e invierno. Contando las estaciones en la Antartida, 
+# la temperatura mínima es de -14.8 grados C, registrada en la base Belgrano II. Excluyendo a estas estaciones, la temperatura 
+# mínima de las estaciones del país fue de 6.2 grados C, registrada en la base Rio Grande B.A. A su vez, las temperaturas más altas
+# registradas fueron en las bases Las Lomitas (24.6 grados C), Tartagal Aero (23.9 grados C), en la provincia de Salta, y 
+# Catamarca Aero (23.6 grados C).
+
+# Como conclusión general, puede observarse que las estaciones registran temperaturas de entre 10 grados C hasta casi 30 grados C
+# en verano y, contrariamente, temperaturas de entre -0 grados C hasta aproximadamente 25 grados C. En las estaciones intermedias,
+# las temperaturas tienen un comportamiento similar, y se encuentran en un rango de 5 grados C hasta 25 grados C. Además,
+# se puede concluir que las temperaturas más bajas siempre se registraron en la base de Tierra del Fuego, Rio Grande B.A.,
+# (ecluyendo a las bases ubicadas en la Antartida), y las más altas siempre se registraron al norte del país, en Formosa, Salta y
+# Catamarca. Por ende, las temperaturas bajas se registran al sur del país, y, a medida que se sube al norte del país, puede
+# detectarse un aumento de las temperaturas, siendo estas últimas las que más caracterizan al país, ya que se evidencia una mayor
+# presencia de temperaturas altas que de bajas. Considerando a las estaciones ubicadas en la Antartida, la base Belgrano II siempre
+# registró la temperatura más baja.
+
+# 2. Bases metereológicas con temperaturas altas máximas
+
+# Como ya se analizó en puntos anteriores, algunas estaciones registraron valores de temperatura extremos. Puede observarse
+# en el siguiente mapa, qué valores altos máximos registraron las 74 estaciones metereológicas analizadas:
+
+datos_temp_max <- datos_geo %>%
+  filter(`Valor Medio de` == "Temperatura maxima (grados C)") %>%
+  group_by(Estacion, PROVINCIA, lat, lon) %>%
+  slice_max(
+    order_by = Valor,
+    n = 1,
+    with_ties = FALSE) %>%
+  ungroup()
+
+textos_temp_max <- paste0(
+  "<b>Estación:</b> ", datos_temp_max$Estacion,
+  "<br><b>Provincia:</b> ", datos_temp_max$PROVINCIA,
+  "<br><b>Mes:</b> ", datos_temp_max$Mes,
+  "<br><b>Temperatura máxima:</b> ", datos_temp_max$Valor, " °C")
+
+paleta_temp_max <- colorNumeric(
+  palette = c("blue", "yellow", "red"),
+  domain = datos_temp_max$Valor)
+
+datos_temp_max %>%
+  leaflet() %>%
+  addProviderTiles("GeoportailFrance.plan") %>%
+  addCircleMarkers(
+    lng = ~lon,
+    lat = ~lat,
+    color = ~paleta_temp_max(Valor),
+    radius = 7,
+    stroke = TRUE,
+    weight = 1,
+    fillOpacity = 0.8,
+    label = ~lapply(textos_temp_max, HTML)) %>%
+  addLegend(
+    pal = paleta_temp_max,
+    values = ~Valor,
+    title = "Temperatura alta máxima registrada (°C)",
+    position = "bottomright")
+
+# Se puede concluir que se mantienen las bases que se destacan en el punto anterior como que registran las temperaturas 
+# mínimas y máximas. Como ya se mencionó, Belgrano II, en la Antartida registró la temperatura mínima de 0.7 grados C, lo
+# cual es bastante elevado si consideramos que la temperatura media de esta estación siempre registró valores menores a -0 
+# grados C durante los meses analizados. Las demás estaciones metereológicas del país, sin contar las estaciones ubicadas
+# en la Antartida, registraron temperaturas máximas de entre 16.1 grados (Rio Grande B.A.) hasta 35.1 (La Rioja Aero y Las Lomitas).
 
 # 3. Bases metereológicas con temperaturas bajas
 
+# Similarmente al punto anterior, puede observarse en el siguiente mapa, qué valores bajos mínimos registraron las 74 estaciones
+# metereológicas analizadas:
+
+datos_temp_min <- datos_geo %>%
+  filter(`Valor Medio de` == "Temperatura minima (grados C)") %>%
+  group_by(Estacion, PROVINCIA, lat, lon) %>%
+  slice_min(
+    order_by = Valor,
+    n = 1,
+    with_ties = FALSE) %>%
+  ungroup()
+
+textos_temp_min <- paste0(
+  "<b>Estación:</b> ", datos_temp_min$Estacion,
+  "<br><b>Provincia:</b> ", datos_temp_min$PROVINCIA,
+  "<br><b>Mes:</b> ", datos_temp_min$Mes,
+  "<br><b>Temperatura mínima:</b> ", datos_temp_min$Valor, " °C")
+
+paleta_temp_min <- colorNumeric(
+  palette = c("blue", "yellow", "red"),
+  domain = datos_temp_min$Valor)
+
+datos_temp_min %>%
+  leaflet() %>%
+  addProviderTiles("GeoportailFrance.plan") %>%
+  addCircleMarkers(
+    lng = ~lon,
+    lat = ~lat,
+    color = ~paleta_temp_min(Valor),
+    radius = 7,
+    stroke = TRUE,
+    weight = 1,
+    fillOpacity = 0.8,
+    label = ~lapply(textos_temp_min, HTML)) %>%
+  addLegend(
+    pal = paleta_temp_min,
+    values = ~Valor,
+    title = "Temperatura baja mínima registrada (°C)",
+    position = "bottomright")
+
+# Belgrano II, en la Antartida registró la temperatura baja mínima de -24.5 grados C. Las demás estaciones metereológicas del país,
+# sin contar las estaciones ubicadas en la Antartida, registraron temperaturas mínimas de entre -3.2 grados (Rio Grande B.A.) hasta
+# 13.3 (Dolores Aero).
 
 ################################
 # 4. CONCLUSIONES
