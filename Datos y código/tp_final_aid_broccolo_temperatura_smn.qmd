@@ -1,0 +1,645 @@
+---
+title: "Comportamiento de la temperatura en las estaciones meteorológicas de Argentina"
+subtitle: "TP Final · Análisis de Datos Inteligentes"
+author: "Maria Victoria Broccolo"
+lang: es
+format:
+  html:
+    toc: true
+    toc-depth: 4
+    toc-title: "Contenido"
+    number-sections: true
+    code-fold: true
+    code-summary: "Ver código"
+    code-tools: true
+    theme: cosmo
+    smooth-scroll: true
+    embed-resources: true
+execute:
+  echo: true
+  warning: false
+  message: false
+---
+
+# Introducción
+
+El Servicio Meteorológico Nacional (SMN) publica mediciones de temperatura, viento, humedad, precipitaciones, entre otras variables, realizadas en distintos lugares del país. Estas mediciones pueden consultarse en el portal oficial de datos abiertos (<https://datos.gob.ar/dataset/?_tags_limit=0>).
+
+En el presente trabajo se utilizaron los datos publicados sobre mediciones efectuadas en diferentes puntos del país en el último año, con el objetivo de analizar las diferencias de temperatura en distintas partes de Argentina para las distintas estaciones del año (verano, otoño, invierno y primavera).^[La base de datos y período analizado fue otorgado por la Universidad Austral, en la
+materia "Estructura de datos y algoritmos".]
+
+# Materiales y métodos
+
+## Paquetes utilizados
+
+```{r}
+#| label: paquetes
+library(tidyverse)   # readr, dplyr, tidyr, ggplot2, entre otros
+library(naniar)      # análisis de datos faltantes
+library(readxl)      # lectura de archivos Excel
+library(leaflet)     # mapas interactivos
+library(htmltools)   # etiquetas HTML en los mapas
+library(knitr)       # tablas
+```
+
+## Importación de datos
+
+```{r}
+#| label: importacion
+datos_met <- read_csv("servicio_meteorologico.csv",
+                      locale = locale(encoding = "ISO-8859-1"))
+```
+
+## Limpieza
+
+Primero se revisan los nombres de las columnas y el contenido de la columna que identifica la variable medida.
+
+```{r}
+#| label: limpieza-nombres
+names(datos_met)                       # Nombres de los encabezados
+
+names(datos_met)[1] <- "Estacion"      # Quitar tilde
+
+unique(datos_met$`Valor Medio de`)     # Contenido de la columna
+```
+
+Se reemplazan los nombres de las variables que contienen caracteres extraños por problemas de codificación.
+
+```{r}
+#| label: limpieza-recode
+datos_met <- datos_met %>%
+  mutate(`Valor Medio de` = recode(
+    `Valor Medio de`,
+    "Temperatura m\u0087xima (grados C)" = "Temperatura maxima (grados C)",
+    "Temperatura m\u0092nima (grados C)" = "Temperatura minima (grados C)",
+    "Precipitaci\u0097n (mm)" = "Precipitacion (mm)",
+    "Frecuencia de d\u0092as con Precipitaci\u0097n superior a 0.1 mm" =
+      "Frecuencia de dias con Precipitacion superior a 0.1 mm"))
+```
+
+Se pasan los meses a una sola columna (formato largo).
+
+```{r}
+#| label: pivot-long
+datos_met_long <- datos_met %>%
+  pivot_longer(
+    cols = Ene:Dic,
+    names_to = "Mes",
+    values_to = "Valor")
+```
+
+## Análisis y tratamiento de datos faltantes
+
+Los valores faltantes están codificados como `"S/D"` (sin dato); se transforman a `NA`.
+
+```{r}
+#| label: faltantes-resumen
+datos_met_long <- datos_met_long %>%
+  mutate(Valor = na_if(Valor, "S/D"))
+
+# Cantidad de casos completos
+sum(complete.cases(datos_met_long))
+
+# Proporción de casos completos
+prop_complete_case(datos_met_long)
+
+# Proporción de casos perdidos
+prop_miss_case(datos_met_long)
+```
+
+Hay `r sum(complete.cases(datos_met_long))` casos completos sobre un total de `r nrow(datos_met_long)` (`r round(100 * prop_complete_case(datos_met_long), 2)` %), es decir que `r round(100 * prop_miss_case(datos_met_long), 2)` % de los casos tiene al menos un dato faltante.
+
+A continuación se muestra el porcentaje de datos faltantes según mes y variable.
+
+```{r}
+#| label: faltantes-heatmap
+#| fig-width: 10
+#| fig-height: 5
+
+# Etiquetas legibles (con tildes) para mostrar las variables en los gráficos
+etiquetas_var <- c(
+  "Frecuencia de dias con Precipitacion superior a 0.1 mm" =
+    "Frecuencia de días con precipitación > 0.1 mm",
+  "Humedad relativa (%)"          = "Humedad relativa (%)",
+  "Nubosidad total (octavos)"     = "Nubosidad total (octavos)",
+  "Precipitacion (mm)"            = "Precipitación (mm)",
+  "Temperatura (grados C)"        = "Temperatura media (°C)",
+  "Temperatura maxima (grados C)" = "Temperatura máxima (°C)",
+  "Temperatura minima (grados C)" = "Temperatura mínima (°C)",
+  "Velocidad del Viento (km/h)"   = "Velocidad del viento (km/h)")
+
+na_heatmap <- datos_met_long %>%
+  group_by(`Valor Medio de`, Mes) %>%
+  summarise(porcentaje_na = mean(is.na(Valor)) * 100,
+            .groups = "drop")
+
+na_heatmap$Mes <- factor(
+  na_heatmap$Mes,
+  levels = c("Ene", "Feb", "Mar", "Abr", "May", "Jun",
+             "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"))
+
+ggplot(na_heatmap,
+       aes(x = Mes,
+           y = `Valor Medio de`,
+           fill = porcentaje_na)) +
+  geom_tile(color = "white") +
+  scale_fill_viridis_c(name = "% NA") +
+  scale_y_discrete(labels = etiquetas_var) +
+  labs(title = "Porcentaje de datos faltantes",
+       x = "Mes",
+       y = "Variable meteorológica") +
+  theme_minimal()
+```
+
+El análisis de datos faltantes mostró que la ausencia de información se concentra principalmente en las variables velocidad del viento, precipitación y frecuencia de días con precipitación. La inspección de la base reveló que gran parte de estos faltantes corresponde a estaciones que no reportan dichas variables durante todo el período considerado, lo que sugiere un patrón estructural más que faltantes aleatorios. Dado que el objetivo del trabajo es descriptivo y exploratorio, se decidió conservar los valores faltantes como `NA` y excluirlos de los cálculos correspondientes, evitando la imputación de información potencialmente sesgada.
+
+# Análisis descriptivo y resultados
+
+## Descripción del dataset y métricas estadísticas
+
+El conjunto de datos está conformado por 74 estaciones meteorológicas de Argentina, para las cuales se registran 8 variables numéricas. Cada una de ellas tiene valores para los 12 meses del año, excepto en los casos con valores faltantes mencionados previamente.
+
+Para las variables del dataset se calculan las métricas estadísticas descriptivas. La columna `Valor` es de tipo carácter (`chr`), no numérica, por lo que se convierte a numérica para poder calcular medidas estadísticas.
+
+```{r}
+#| label: estructura
+class(datos_met)
+str(datos_met_long)
+
+datos_met_long$Valor <- as.numeric(datos_met_long$Valor)
+```
+
+Resumen descriptivo por variable meteorológica:
+
+```{r}
+#| label: resumen-descriptivo
+resumen <- datos_met_long %>%
+  group_by(`Valor Medio de`) %>%
+  summarise(
+    n         = sum(!is.na(Valor)),
+    faltantes = sum(is.na(Valor)),
+    minimo    = min(Valor, na.rm = TRUE),
+    q1        = quantile(Valor, 0.25, na.rm = TRUE),
+    mediana   = median(Valor, na.rm = TRUE),
+    media     = mean(Valor, na.rm = TRUE),
+    q3        = quantile(Valor, 0.75, na.rm = TRUE),
+    maximo    = max(Valor, na.rm = TRUE),
+    sd        = sd(Valor, na.rm = TRUE))
+
+knitr::kable(resumen, digits = 2)
+```
+
+A partir de las medidas descriptivas, se observa que la precipitación es la variable con mayor amplitud de valores (0 a 237 mm) y mayor desvío estándar (51.06 mm), lo que evidencia una importante heterogeneidad entre estaciones y períodos del año (cabe aclarar que los desvíos estándar no son directamente comparables entre variables con distintas unidades). Entre las variables térmicas, la temperatura máxima presenta el rango más amplio, con valores comprendidos entre −17.1 °C y 35.1 °C. Asimismo, la humedad relativa exhibe una variabilidad moderada, reflejada en un rango intercuartílico de 14.3 puntos porcentuales. Por otra parte, la nubosidad total presenta el menor desvío estándar (0.81 octavos) y un rango intercuartílico reducido, por lo que es la variable con menor variabilidad en términos absolutos. Respecto a la calidad de los datos, como ya se mencionó, la velocidad del viento es la variable con mayor cantidad de observaciones faltantes (132 datos), seguida por la precipitación y la frecuencia de días con precipitación (79 datos cada una). Finalmente, en la mayoría de las variables la media y la mediana presentan valores cercanos, lo que sugiere distribuciones relativamente simétricas; no obstante, la precipitación muestra una diferencia más marcada entre ambas medidas, lo que indica una posible asimetría positiva asociada a estaciones y meses con precipitaciones muy elevadas.
+
+## Distribución de las variables meteorológicas
+
+Se realizan boxplots para observar descriptivamente las variables y detectar valores atípicos. Sin embargo, es difícil compararlas porque poseen distintas magnitudes y unidades. Esto genera que, por ejemplo, la precipitación domine el gráfico por su escala, y que variables como la frecuencia de días con precipitación y la nubosidad queden con boxplots muy estrechos, como puede evidenciarse a continuación:
+
+```{r}
+#| label: boxplots
+#| fig-width: 11
+#| fig-height: 6
+
+# Etiquetas más cortas para el gráfico
+datos_box <- datos_met_long %>%
+  mutate(
+    Variable = recode(
+      `Valor Medio de`,
+      "Frecuencia de dias con Precipitacion superior a 0.1 mm" =
+        "Frecuencia de\ndías con\nprecipitación",
+      "Humedad relativa (%)" =
+        "Humedad\nrelativa (%)",
+      "Nubosidad total (octavos)" =
+        "Nubosidad\ntotal\n(octavos)",
+      "Precipitacion (mm)" =
+        "Precipitación\n(mm)",
+      "Temperatura (grados C)" =
+        "Temperatura\nmedia (°C)",
+      "Temperatura maxima (grados C)" =
+        "Temperatura\nmáxima (°C)",
+      "Temperatura minima (grados C)" =
+        "Temperatura\nmínima (°C)",
+      "Velocidad del Viento (km/h)" =
+        "Velocidad del\nviento (km/h)"))
+
+ggplot(datos_box,
+       aes(x = Variable, y = Valor, fill = Variable)) +
+  geom_boxplot(alpha = 0.8, outlier.alpha = 0.5) +
+  scale_fill_brewer(palette = "Set3") +
+  labs(title = "Distribución de las variables meteorológicas",
+       subtitle = "Estaciones meteorológicas de Argentina",
+       x = "Variable meteorológica",
+       y = "Valor observado") +
+  theme_minimal() +
+  theme(
+    legend.position = "none",
+    plot.title = element_text(size = 16, face = "bold", hjust = 0.5),
+    plot.subtitle = element_text(size = 12, hjust = 0.5),
+    axis.text.x = element_text(size = 10, lineheight = 0.9))
+```
+
+## Matriz de correlaciones
+
+Se construye una matriz de correlaciones donde, en la diagonal, se muestran las variables con su histograma y su curva de densidad; por debajo, los gráficos de dispersión; y por encima, los coeficientes de correlación.
+
+```{r}
+#| label: datos-cor
+datos_cor <- datos_met_long %>%
+  pivot_wider(names_from = `Valor Medio de`,
+              values_from = Valor)
+
+glimpse(datos_cor)
+
+datos_numericos <- datos_cor %>%
+  select(where(is.numeric))   # Solo variables numéricas
+```
+
+Se calculan los coeficientes de correlación de Pearson entre variables. Para cada par de variables se utilizan únicamente las observaciones disponibles para ese par (`use = "pairwise.complete.obs"`).
+
+```{r}
+#| label: matriz-cor
+knitr::kable(
+  round(cor(datos_numericos, use = "pairwise.complete.obs"), 2))
+```
+
+```{r}
+#| label: pairs-panels
+#| fig-width: 11
+#| fig-height: 11
+psych::pairs.panels(datos_numericos,
+                    method = "pearson",   # Método de correlación
+                    hist.col = "#00AFBB",
+                    density = TRUE,       # Muestra los gráficos de densidad
+                    ellipses = FALSE)     # Si es TRUE, muestra elipses de correlación
+```
+
+A partir de la matriz de correlaciones, se puede concluir que las variables térmicas tienen una correlación positiva muy fuerte entre sí. Otra relación muy positiva es la de precipitación y frecuencia de días con precipitación, lo cual es lógico, porque cuando llueve más suele haber más días con lluvia. Existen otras variables con correlaciones moderadas, como nubosidad con temperatura (−0.55) y precipitación con humedad relativa (0.40), entre otras. Además, hay correlaciones muy bajas, lo que indica muy poca relación lineal entre las variables, como es el caso de humedad relativa con temperatura mínima (0.02).
+
+## Identificación de estaciones con valores extremos
+
+A continuación se identifican las estaciones con valores extremos, junto con el mes en que se observaron. Si bien este trabajo se centra en analizar la temperatura, también se incorporaron otras variables en este análisis, a modo informativo.
+
+### Temperaturas máximas más altas
+
+```{r}
+#| label: extremos-tmax
+datos_cor %>%
+  arrange(desc(`Temperatura maxima (grados C)`)) %>%
+  select(Estacion, Mes, `Temperatura maxima (grados C)`) %>%
+  head(10) %>%
+  knitr::kable()
+```
+
+Las bases con temperaturas máximas más altas son Las Lomitas, La Rioja Aero, San Juan Aero, Catamarca Aero, Santiago del Estero Aero y Tinogasta, en los meses de diciembre y enero. Las Lomitas (Formosa) y La Rioja Aero presentaron el valor más alto (35.1 °C, empatadas). Todas las bases mencionadas se encuentran en las provincias de Formosa, Catamarca, La Rioja, San Juan y Santiago del Estero, que forman parte del norte argentino (noreste y noroeste), salvo San Juan, que pertenece a la región de Cuyo. Dichas provincias son conocidas por sus altas temperaturas, sobre todo en verano, lo que coincide con los meses en que se detectaron los picos máximos.
+
+### Temperaturas mínimas más bajas
+
+```{r}
+#| label: extremos-tmin
+datos_cor %>%
+  arrange(`Temperatura minima (grados C)`) %>%
+  select(Estacion, Mes, `Temperatura minima (grados C)`) %>%
+  head(10) %>%
+  knitr::kable()
+```
+
+Las bases con las temperaturas mínimas más bajas son Belgrano II, en los meses de mayo a octubre (otoño, invierno y primavera), y Marambio, también en meses invernales. Estos resultados son esperables, ya que ambas bases están ubicadas en la Antártida, el punto más austral del país. Belgrano II fue la base que presentó la temperatura mínima más baja (−24.5 °C), en el mes de julio.
+
+### Mayores precipitaciones
+
+```{r}
+#| label: extremos-precip
+datos_cor %>%
+  arrange(desc(`Precipitacion (mm)`)) %>%
+  select(Estacion, Mes, `Precipitacion (mm)`) %>%
+  head(10) %>%
+  knitr::kable()
+```
+
+Las bases del país con mayores precipitaciones son Iguazú Aero, Tucumán Aero, Posadas Aero, Corrientes Aero, Paso de los Libres Aero, Resistencia Aero, Tartagal Aero y Salta Aero. Dichas bases se encuentran en las provincias de Misiones, Tucumán, Corrientes, Chaco y Salta, todas del norte del país (noreste y noroeste). La mayoría de los valores identificados corresponden al mes de abril. Sin embargo, el valor más alto correspondió a Iguazú Aero (Misiones), en el mes de octubre (237 mm). Otros meses en los que se detectaron máximos de precipitación fueron enero y mayo. Es decir, las provincias con mayores precipitaciones en Argentina son las de la región norte, en los meses de verano, otoño y primavera, y se destaca la ausencia de máximos de precipitación en los meses invernales.
+
+### Mayor humedad
+
+```{r}
+#| label: extremos-humedad
+datos_cor %>%
+  arrange(desc(`Humedad relativa (%)`)) %>%
+  select(Estacion, Mes, `Humedad relativa (%)`) %>%
+  head(10) %>%
+  knitr::kable()
+```
+
+Las estaciones con mayor humedad fueron Iguazú Aero, Río Grande B.A., Punta Indio B.A., Tartagal Aero y Dolores Aero. Estas bases se encuentran en las provincias de Misiones, Tierra del Fuego, Buenos Aires y Salta, lo que indica que los mayores valores de humedad están distribuidos por el norte, el centro y el sur del país. Iguazú Aero (Misiones) presentó el máximo de humedad relativa (88.1 %), en el mes de junio. Sin embargo, las bases con más registros máximos de humedad relativa fueron Río Grande B.A. (Tierra del Fuego) y Punta Indio B.A. (Buenos Aires). Los meses en que se detectaron los mayores valores de humedad fueron de abril a julio, es decir, los pertenecientes a las estaciones de otoño e invierno.
+
+### Mayor nubosidad
+
+```{r}
+#| label: extremos-nubosidad
+datos_cor %>%
+  arrange(desc(`Nubosidad total (octavos)`)) %>%
+  select(Estacion, Mes, `Nubosidad total (octavos)`) %>%
+  head(10) %>%
+  knitr::kable()
+```
+
+La base con mayor nubosidad total fue Orcadas, seguida de Marambio, ambas ubicadas en la Antártida. Orcadas registró el máximo de nubosidad total en el mes de enero (7.5 octavos). Otros meses en los que se identificaron valores máximos fueron febrero, marzo, abril, mayo, septiembre, octubre, noviembre y diciembre. Es decir, las bases del extremo sur del país (la Antártida) registraron la mayor nubosidad en verano, otoño y primavera, y se destaca la ausencia de valores máximos en los meses invernales.
+
+## Georreferenciación
+
+Con el objetivo de incorporar una dimensión espacial al análisis, se incorporó una tabla de coordenadas geográficas (latitud y longitud) para cada estación meteorológica, obtenida del catálogo oficial de estaciones del SMN. Posteriormente, esta información se integró a la base de datos original utilizando el nombre de la estación como clave, lo que permitió representar espacialmente las variables climáticas.
+
+```{r}
+#| label: georef-lectura
+estaciones_smn <- read_excel("estaciones_smn.xlsx")
+
+estaciones <- datos_met %>%
+  distinct(Estacion)
+
+# Diferencias entre los nombres de las estaciones de ambos datasets
+setdiff(estaciones$Estacion, estaciones_smn$NOMBRE)
+```
+
+Se unifican los nombres: se modifican los del dataset meteorológico para que coincidan con los del catálogo de estaciones.
+
+```{r}
+#| label: georef-nombres
+datos_met_long <- datos_met_long %>%
+  mutate(Estacion = recode(
+    Estacion,
+    "LA QUIACA OBS."           = "LA QUIACA OBSERVATORIO",
+    "VILLA MARIA DEL RIO SECO" = "VILLA DE MARIA DEL RIO SECO",
+    "PILAR OBS."               = "PILAR OBSERVATORIO",
+    "BUENOS AIRES"             = "BUENOS AIRES OBSERVATORIO",
+    "PEHUAJÃ\u0093 AERO"       = "PEHUAJO AERO",
+    "SAN MIGUEL"               = "MARIANO MORENO AERO"))
+
+# Se dejan solo las estaciones presentes en el dataset meteorológico
+estaciones_smn_filtrado <- estaciones_smn %>%
+  filter(NOMBRE %in% datos_met_long$Estacion)
+
+nrow(estaciones_smn_filtrado)
+```
+
+A continuación se corrobora que no haya diferencias entre los nombres de las estaciones de los dos datasets (ambos resultados deberían ser vacíos).
+
+```{r}
+#| label: georef-chequeo-nombres
+setdiff(datos_met_long$Estacion, estaciones_smn_filtrado$NOMBRE)
+setdiff(estaciones_smn_filtrado$NOMBRE, datos_met_long$Estacion)
+
+names(estaciones_smn_filtrado)
+```
+
+Las columnas de minutos de latitud y longitud vienen sin nombre desde el Excel, por lo que se renombran; luego se convierten a numéricas y se calculan las coordenadas decimales.
+
+```{r}
+#| label: georef-coordenadas
+estaciones_smn_filtrado <- estaciones_smn_filtrado %>%
+  rename(LAT_MIN = `...4`, LON_MIN = `...6`)
+
+estaciones_smn_filtrado <- estaciones_smn_filtrado %>%
+  mutate(LATITUD  = as.numeric(LATITUD),
+         LAT_MIN  = as.numeric(LAT_MIN),
+         LONGITUD = as.numeric(LONGITUD),
+         LON_MIN  = as.numeric(LON_MIN))
+
+estaciones_smn_filtrado <- estaciones_smn_filtrado %>%
+  mutate(
+    lat = ifelse(LATITUD < 0,
+                 LATITUD - LAT_MIN / 60,
+                 LATITUD + LAT_MIN / 60),
+    lon = ifelse(LONGITUD < 0,
+                 LONGITUD - LON_MIN / 60,
+                 LONGITUD + LON_MIN / 60))
+```
+
+Se unen los dos datasets: se agregan a `datos_met_long` las columnas con la provincia, la latitud y la longitud de cada estación (información proveniente del dataset del SMN).
+
+```{r}
+#| label: georef-join
+datos_geo <- datos_met_long %>%
+  left_join(estaciones_smn_filtrado %>%
+              select(NOMBRE, PROVINCIA, lat, lon),
+            by = c("Estacion" = "NOMBRE"))
+```
+
+Verificación de la integración de ambos datasets:
+
+```{r}
+#| label: georef-verificacion
+sum(is.na(datos_geo$lat))                    # Debe ser 0
+sum(is.na(datos_geo$lon))                    # Debe ser 0
+length(unique(datos_geo$Estacion))           # Debe ser 74
+nrow(datos_geo) == nrow(datos_met_long)      # Debe ser TRUE (la unión no duplicó filas)
+```
+
+En resumen, se incorporó información geográfica proveniente del catálogo oficial de estaciones meteorológicas del SMN. Fue necesario unificar los nombres de las estaciones entre ambos datasets para asegurar la correcta coincidencia. Posteriormente, las coordenadas expresadas en grados y minutos se transformaron a coordenadas decimales y se vincularon con la base meteorológica mediante el nombre de la estación como clave. Como resultado, se logró georreferenciar la totalidad de las 74 estaciones analizadas.
+
+A continuación se muestra un mapa de control para verificar visualmente la ubicación de las estaciones:
+
+```{r}
+#| label: mapa-control
+datos_geo %>%
+  distinct(Estacion, lat, lon) %>%
+  leaflet() %>%
+  addTiles() %>%
+  addCircleMarkers(
+    lng = ~lon,
+    lat = ~lat,
+    popup = ~Estacion,
+    radius = 5)
+```
+
+## Mapas y gráficos de temperatura
+
+### Temperatura media
+
+Se filtra solo la variable de interés: la temperatura media. Además, se realizan mapas y gráficos para cuatro meses clave en las distintas estaciones del año: enero para verano, abril para otoño, julio para invierno y octubre para primavera. El objetivo es identificar cómo se comporta la temperatura media en cada estación del año, para las distintas estaciones meteorológicas del país.
+
+```{r}
+#| label: datos-temp
+datos_temp <- datos_geo %>%
+  filter(`Valor Medio de` == "Temperatura (grados C)")
+
+# Función auxiliar para dibujar los mapas de temperatura (se reutiliza en todos los mapas)
+mapa_temperatura <- function(datos, titulo_leyenda, nombre_variable = "Temperatura media") {
+
+  textos <- paste0(
+    "<b>Estación:</b> ", datos$Estacion,
+    "<br><b>Provincia:</b> ", datos$PROVINCIA,
+    "<br><b>Mes:</b> ", datos$Mes,
+    "<br><b>", nombre_variable, ":</b> ", datos$Valor, " °C")
+
+  paleta <- colorNumeric(
+    palette = c("blue", "yellow", "red"),
+    domain = datos$Valor)
+
+  datos %>%
+    leaflet() %>%
+    addProviderTiles("Stadia.StamenTerrainBackground") %>%
+    addCircleMarkers(
+      lng = ~lon,
+      lat = ~lat,
+      color = ~paleta(Valor),
+      radius = 7,
+      stroke = TRUE,
+      weight = 1,
+      fillOpacity = 0.8,
+      label = lapply(textos, HTML)) %>%
+    addLegend(
+      pal = paleta,
+      values = ~Valor,
+      title = titulo_leyenda,
+      position = "bottomright")
+}
+```
+
+#### Mapa de calor de la temperatura media a lo largo del año
+
+```{r}
+#| label: heatmap-temp-mensual
+#| fig-width: 10
+#| fig-height: 3
+temp_mensual <- datos_temp %>%
+  group_by(Mes) %>%
+  summarise(temperatura_media = mean(Valor, na.rm = TRUE))
+
+temp_mensual$Mes <- factor(   # Se ordenan los meses de enero a diciembre
+  temp_mensual$Mes,
+  levels = c("Ene", "Feb", "Mar", "Abr", "May", "Jun",
+             "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"))
+
+ggplot(temp_mensual,
+       aes(x = Mes, y = "Temperatura media", fill = temperatura_media)) +
+  geom_tile(color = "white") +
+  geom_text(aes(label = round(temperatura_media, 1)), size = 3.5) +
+  scale_fill_gradientn(
+    colours = c("lightyellow", "orange", "red"),
+    name = "°C") +
+  labs(title = "Temperatura media mensual en Argentina",
+       subtitle = "Promedio de las 74 estaciones meteorológicas",
+       x = "Mes",
+       y = NULL) +
+  theme_minimal() +
+  theme(
+    legend.position = "none",
+    plot.title = element_text(size = 16, face = "bold", hjust = 0.5),
+    plot.subtitle = element_text(size = 12, hjust = 0.5),
+    axis.text.x = element_text(size = 10, lineheight = 0.9))
+```
+
+A partir de este mapa de calor, puede concluirse que las temperaturas más altas se presentan en diciembre, enero y febrero, lo cual tiene sentido porque es verano. A partir de marzo, con el comienzo del otoño, las temperaturas medias comienzan a disminuir, y las más bajas se registran en invierno, específicamente en junio y julio. Desde agosto hasta noviembre, las temperaturas medias vuelven a aumentar de forma progresiva. Esta conclusión puede confirmarse mediante el siguiente análisis por estación del año, identificando un mes clave de cada una:
+
+#### Enero (verano)
+
+Temperatura media de las 74 estaciones meteorológicas argentinas analizadas en enero:
+
+```{r}
+#| label: mapa-enero
+datos_temp_ene <- datos_temp %>% filter(Mes == "Ene")
+
+mapa_temperatura(datos_temp_ene, "Temperatura media (°C)")
+```
+
+Puede concluirse que la temperatura media en verano, específicamente en enero, va desde los 10 °C hasta pasados los 25 °C, sin contar las bases de la Antártida, que presentan temperaturas muy bajas sin importar la estación del año. Belgrano II registró la temperatura más baja de enero entre las estaciones ubicadas en la Antártida, con −2.4 °C. La mayoría de las demás estaciones dentro del país registraron temperaturas medias superiores a los 15 °C, y se observan muchas estaciones con temperaturas superiores a los 25 °C, acercándose a los 30 °C, como las bases Las Lomitas (27.9 °C) y Formosa Aero (27.6 °C).
+
+#### Abril (otoño)
+
+Temperatura media de las 74 estaciones meteorológicas argentinas analizadas en abril:
+
+```{r}
+#| label: mapa-abril
+datos_temp_abr <- datos_temp %>% filter(Mes == "Abr")
+
+mapa_temperatura(datos_temp_abr, "Temperatura media (°C)")
+```
+
+En abril, en la estación de otoño, las temperaturas medias de las estaciones comienzan a descender. Contando las estaciones de la Antártida, la temperatura mínima es de −16.7 °C, también registrada en Belgrano II. Excluyendo estas estaciones, la temperatura mínima de las estaciones del país fue de 5.5 °C, registrada en Río Grande B.A. (Tierra del Fuego). Con respecto a las temperaturas más altas, se observa una disminución: la temperatura media más alta fue de 22.5 °C, registrada en las bases Las Lomitas y Formosa Aero, ambas localizadas en la provincia de Formosa.
+
+#### Julio (invierno)
+
+Temperatura media de las 74 estaciones meteorológicas argentinas analizadas en julio:
+
+```{r}
+#| label: mapa-julio
+datos_temp_jul <- datos_temp %>% filter(Mes == "Jul")
+
+mapa_temperatura(datos_temp_jul, "Temperatura media (°C)")
+```
+
+En julio, ya en invierno, las temperaturas disminuyen considerablemente. Contando las estaciones de la Antártida, la temperatura mínima es de −20.4 °C, registrada en la base Belgrano II. Excluyendo estas estaciones, la temperatura mínima de las estaciones del país fue de −0.2 °C, registrada en la base Río Grande B.A. Con respecto a las temperaturas más altas, se observa una disminución aún mayor en comparación con los meses anteriores: la temperatura media más alta apenas supera los 15 °C. La base Las Lomitas registró el valor máximo, con 16.6 °C.
+
+#### Octubre (primavera)
+
+Temperatura media de las 74 estaciones meteorológicas argentinas analizadas en octubre:
+
+```{r}
+#| label: mapa-octubre
+datos_temp_oct <- datos_temp %>% filter(Mes == "Oct")
+
+mapa_temperatura(datos_temp_oct, "Temperatura media (°C)")
+```
+
+Por último, en octubre, en primavera, las temperaturas se comportan de manera similar a las de otoño, ya que ambas son estaciones intermedias o de transición entre los extremos de verano e invierno. Contando las estaciones de la Antártida, la temperatura mínima es de −14.8 °C, registrada en la base Belgrano II. Excluyendo estas estaciones, la temperatura mínima de las estaciones del país fue de 6.2 °C, registrada en la base Río Grande B.A. A su vez, las temperaturas más altas se registraron en las bases Las Lomitas (24.6 °C), Tartagal Aero (23.9 °C; provincia de Salta) y Catamarca Aero (23.6 °C).
+
+#### Síntesis de la temperatura media por estación del año
+
+Como conclusión general, sin contar las bases de la Antártida, las estaciones del país registran temperaturas medias de entre aproximadamente 10 °C y casi 30 °C en verano (enero) y, en el extremo opuesto, de entre aproximadamente −0.2 °C y 16.6 °C en invierno (julio). En las estaciones intermedias (abril y octubre) las temperaturas tienen un comportamiento similar y se encuentran en un rango de entre 5 °C y 25 °C. Además, en los cuatro meses analizados, las temperaturas más bajas se registraron siempre en la base de Tierra del Fuego Río Grande B.A. (excluyendo a las bases de la Antártida), y las más altas siempre en el norte del país, en Formosa, Salta y Catamarca. Por ende, las temperaturas bajas se registran en el sur del país y, a medida que se avanza hacia el norte, se detecta un aumento de las temperaturas, con mayor presencia de valores altos que bajos en el conjunto de las estaciones. Considerando las estaciones ubicadas en la Antártida, la base Belgrano II registró siempre la temperatura más baja en los meses analizados.
+
+### Estaciones con temperaturas máximas altas
+
+Como ya se analizó en puntos anteriores, algunas estaciones registraron valores de temperatura extremos. En el siguiente mapa puede observarse el valor máximo más alto registrado por cada una de las 74 estaciones meteorológicas analizadas:
+
+```{r}
+#| label: mapa-tmax
+datos_temp_max <- datos_geo %>%
+  filter(`Valor Medio de` == "Temperatura maxima (grados C)") %>%
+  group_by(Estacion, PROVINCIA, lat, lon) %>%
+  slice_max(order_by = Valor, n = 1, with_ties = FALSE) %>%
+  ungroup()
+
+mapa_temperatura(datos_temp_max,
+                 titulo_leyenda  = "Temperatura máxima más alta (°C)",
+                 nombre_variable = "Temperatura máxima")
+```
+
+Se mantienen las bases que se destacan en los puntos anteriores por registrar las temperaturas mínimas y máximas. Belgrano II (Antártida) presentó el valor máximo más bajo del conjunto (0.7 °C), lo cual es bastante elevado si se considera que su temperatura media fue siempre inferior a 0 °C en los meses analizados. Las demás estaciones meteorológicas del país, sin contar las de la Antártida, registraron temperaturas máximas de entre 16.1 °C (Río Grande B.A.) y 35.1 °C (La Rioja Aero y Las Lomitas).
+
+### Estaciones con temperaturas mínimas bajas
+
+De manera similar, en el siguiente mapa puede observarse el valor mínimo más bajo registrado por cada una de las 74 estaciones meteorológicas analizadas:
+
+```{r}
+#| label: mapa-tmin
+datos_temp_min <- datos_geo %>%
+  filter(`Valor Medio de` == "Temperatura minima (grados C)") %>%
+  group_by(Estacion, PROVINCIA, lat, lon) %>%
+  slice_min(order_by = Valor, n = 1, with_ties = FALSE) %>%
+  ungroup()
+
+mapa_temperatura(datos_temp_min,
+                 titulo_leyenda  = "Temperatura mínima más baja (°C)",
+                 nombre_variable = "Temperatura mínima")
+```
+
+Belgrano II (Antártida) registró la temperatura mínima más baja (−24.5 °C). Las demás estaciones meteorológicas del país, sin contar las de la Antártida, registraron temperaturas mínimas de entre −3.2 °C (Río Grande B.A.) y 13.3 °C (Dolores Aero).
+
+# Conclusiones
+
+El presente trabajo realizó un análisis descriptivo y exploratorio de las bases meteorológicas del Servicio Meteorológico Nacional, con foco en el comportamiento de la temperatura a lo largo de las cuatro estaciones del año en 74 estaciones meteorológicas de Argentina. Los principales hallazgos son los siguientes:
+
+- **Calidad de los datos.** El `r round(100 * prop_complete_case(datos_met_long), 1)` % de los casos está completo. Los faltantes (`r round(100 * prop_miss_case(datos_met_long), 1)` %) se concentran en la velocidad del viento, la precipitación y la frecuencia de días con precipitación, y responden a un patrón estructural (estaciones que no reportan esas variables), por lo que se conservaron como `NA` sin imputar. Las variables de temperatura casi no tienen faltantes, lo que da solidez al análisis térmico.
+
+- **Estacionalidad marcada.** La temperatura media del conjunto de estaciones es más alta en diciembre, enero y febrero y más baja en junio y julio. Otoño y primavera funcionan como estaciones de transición y muestran un comportamiento térmico similar.
+
+- **Rangos por estación del año.** Sin contar las bases antárticas, la temperatura media por estación varía entre aproximadamente 10 °C y 27.9 °C en enero, entre 5.5 °C y 22.5 °C en abril, entre −0.2 °C y 16.6 °C en julio y entre 6.2 °C y 24.6 °C en octubre. En los cuatro meses clave, la diferencia entre la estación más fría y la más cálida del país se mantiene en el orden de 17 a 18 °C.
+
+- **Gradiente norte–sur persistente.** Las temperaturas más altas se registraron siempre en el norte del país (Las Lomitas y Formosa Aero en Formosa, Tartagal Aero en Salta y Catamarca Aero), mientras que las más bajas del territorio continental correspondieron a Río Grande B.A., en Tierra del Fuego. Entre todas las estaciones, Belgrano II (Antártida) fue siempre la más fría (−2.4 °C en enero, −16.7 °C en abril, −20.4 °C en julio y −14.8 °C en octubre). Esto sugiere un fuerte componente latitudinal en la distribución de la temperatura.
+
+- **Valores extremos.** El valor máximo más alto fue de 35.1 °C (Las Lomitas y La Rioja Aero), observado en diciembre y enero en estaciones del norte argentino y de Cuyo, y el más bajo fue de −24.5 °C (Belgrano II). Fuera de la Antártida, las temperaturas máximas más altas de cada estación van de 16.1 °C (Río Grande B.A.) a 35.1 °C.
+
+- **Relación con otras variables.** Las variables térmicas están fuertemente correlacionadas entre sí, y también lo están la precipitación y la frecuencia de días con precipitación. La nubosidad se asocia de forma moderada y negativa con la temperatura (−0.55), mientras que la humedad relativa casi no tiene relación lineal con la temperatura mínima (0.02). Las mayores precipitaciones se concentran en el norte del país (por ejemplo, 237 mm en Iguazú Aero en octubre) y la mayor nubosidad en las bases antárticas (7.5 octavos en Orcadas).
+
+En síntesis, la temperatura en Argentina presenta un patrón estacional claro y un gradiente norte–sur estable a lo largo del año: el norte concentra los valores más altos en todas las estaciones, el sur los más bajos, y la Antártida constituye el extremo frío del país.
+
+**Limitaciones.** (1) El análisis por estación del año se apoya en un solo mes representativo de cada una (enero, abril, julio y octubre). (2) El promedio nacional es un promedio simple de estaciones, sin ponderar por superficie o densidad de la red, e incluye las bases antárticas, que lo reducen. (3) Los faltantes estructurales de viento y precipitación limitan las comparaciones entre estaciones para esas variables.
